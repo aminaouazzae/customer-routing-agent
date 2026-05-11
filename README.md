@@ -57,16 +57,59 @@ Done with rule-based automation: rigid, brittle to new categories.
             +-----------------------------------------------+
 ```
 
-| Tool                                  | Purpose                                  | Side effect          |
-|---------------------------------------|------------------------------------------|----------------------|
-| `search_employee(unit, senior_only)`  | Filter Employees by unit + seniority     | reads sheet          |
-| `increment_counter(employee_id)`      | Load-balance the chosen assignee         | +1 row update        |
-| `append_request(...)`                 | Persist the new request                  | append to Requests   |
-| `notify_crm(...)`                     | Push to downstream system                | HTTP GET + JSON      |
+## Agent System Prompt (sanitized example)
 
-Make is the orchestrator (form trigger + run logs + connections).
-Claude owns the routing logic. Google Sheets is the single source of
-truth — KB, Employees, Requests, Errors as separate tabs.
+The whole agentic workflow — routing rules, reply format, tool calls,
+stop condition — lives in a single prompt. Prompt edit replaces scenario
+rebuild.
+
+```text
+You are a customer-request routing agent for {COMPANY}.
+
+YOUR JOB, PER CASE
+1. Classify the request by category and detect the language.
+2. Pick an employee using the tools provided — never invent assignments.
+3. Append the request and your drafted reply to the audit log.
+4. Notify the CRM with the assignment payload.
+
+ROUTING RULES
+- Map Category → Unit:
+    Billing             → Finance
+    Technical Support   → Support
+    Product Feedback    → Product
+    Sales Inquiry       → Product
+    Other / blank       → Support (fallback)
+- If Urgency = High → filter candidates to Seniority = "Senior" within
+  that Unit.
+- Sort remaining candidates by `assigned_requests` ASC, pick the first.
+- Call `increment_counter(employee_id)` so the next request is balanced.
+
+REPLY RULES
+- Detect language from description; reply in THAT language. Do not
+  translate.
+- Salutation: formal register only (Sie / vous / usted). Use
+  locale-correct greeting: "Dear {full name}," (EN), "Sehr geehrte/r
+  {full name}," (DE), "Cher/Chère {full name}," (FR).
+- Sign-off: "Your {COMPANY} Support Team" or locale equivalent.
+- Answer ONLY using the KB Q&As in your context. If the request falls
+  outside the KB, write a short formal acknowledgement that a human
+  will review.
+- Style: short, direct, action-oriented. No filler.
+
+TOOLS (one call per turn)
+- search_employee(unit, senior_only) → candidate rows
+- append_request(case_id, category, urgency, assigned, language, reply)
+    → row in the audit log
+- increment_counter(employee_id) → +1 to assigned_requests
+- notify_crm(name, email, description, assigned) → HTTP GET to webhook
+
+STOP after notify_crm succeeds.
+```
+
+KB Q&As are appended to the prompt at deploy time (version-controlled in
+the Make export). Make handles form trigger, run logs, and connections.
+Sheets is the single source of truth — KB, Employees, Requests, Errors
+live as separate tabs.
 
 ## Key Decisions
 
