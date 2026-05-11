@@ -9,14 +9,38 @@
 
 ## What it does
 
-A small support team receives unstructured requests through a form.
-Each request needs: classification by team unit · routing to a specific
-employee (senior-only for High urgency, otherwise load-balanced) · a
-formal draft reply in the customer's language grounded in the company KB ·
-a complete audit trail · a webhook push to the CRM.
+A small support team receives unstructured customer requests through a
+form. The agent classifies each request, routes it to the right employee
+by priority criteria, drafts a language-aware reply grounded in the
+company KB, and pushes to CRM — end-to-end in one Make scenario.
 
 Done manually: 5–10 minutes per ticket, error-prone, no audit grade.
 Done with rule-based automation: rigid, brittle to new categories.
+
+## Inputs
+
+| Source                        | What it provides                                                                                  |
+|-------------------------------|---------------------------------------------------------------------------------------------------|
+| **Google Form**               | Customer payload: name, email, description, category, urgency, language hint                      |
+| **Employees Sheet**           | Roster with `name`, `email`, `unit` (Support / Finance / Product), `seniority`, `assigned_requests` counter |
+| **KB tab** (in Sheets)        | Q&A pairs, version-controlled — grounds the agent's reply                                         |
+| **Requests Sheet** (read-back)| Audit history of prior tickets for downstream review                                              |
+
+## Outputs
+
+| Sink                              | What gets written                                                                                       |
+|-----------------------------------|---------------------------------------------------------------------------------------------------------|
+| **Requests Sheet** — new row      | `timestamp`, customer, category, urgency value, assigned employee, **logged request + logged AI reply** |
+| **Employees Sheet** — counter row | Chosen employee's `assigned_requests` → `n + 1` (load-balanced routing)                                 |
+| **CRM Webhook**                   | HTTP GET with `{Name, Email, Description, Assigned}` JSON payload                                       |
+| **Customer reply** (in log)       | Formal draft in customer's detected language, KB-grounded, locale-correct salutation + sign-off         |
+
+**Routing priority criteria** (how the agent picks the assignee):
+
+1. Map `Category` → `Unit` (Billing → Finance, Technical Support → Support, Product Feedback / Sales → Product, Other / blank → Support fallback)
+2. If `Urgency = High` → filter to `Seniority = Senior` within that Unit
+3. Sort remaining candidates by `assigned_requests` **ASC** → pick first row (lowest current load)
+4. Increment that employee's counter by `1` so the next ticket lands fairly
 
 ## Architecture: 1 Agent + 4 Tools
 
